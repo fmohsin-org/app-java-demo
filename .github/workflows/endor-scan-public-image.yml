@@ -15,10 +15,6 @@ on:
         description: "Endor Labs namespace"
         required: true
         default: "farhan-demo"
-      extra_args:
-        description: "Extra endorctl arguments for every image, space-separated, no quotes (e.g. --env=KEY=value --publish=4141:4141)"
-        required: false
-        default: ""
 
 jobs:
   plan:
@@ -49,14 +45,10 @@ jobs:
         id: meta
         env:
           IMAGE: ${{ matrix.image }}
-          EXTRA_ARGS: ${{ inputs.extra_args }}
         run: |
           # bkimminich/juice-shop:latest -> public-bkimminich-juice-shop
           name="public-$(echo "${IMAGE%%[:@]*}" | tr '/' '-')"
           echo "project=$name" >> "$GITHUB_OUTPUT"
-          # The Endor action splits additional_args on single spaces, so collapse runs of whitespace.
-          echo "extra_args=$(echo "$EXTRA_ARGS" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')" >> "$GITHUB_OUTPUT"
-          echo "Runner architecture: $(uname -m)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Pull image
         run: docker pull "${{ matrix.image }}"
@@ -82,4 +74,3 @@ jobs:
           as_ref: true
           tags: run-${{ github.run_id }}
           scan_summary_output_type: table
-          additional_args: ${{ steps.meta.outputs.extra_args }}
