@@ -1,0 +1,65 @@
+name: Scan Atlantis Image with Reachability
+
+# Runs endorctl directly instead of endorlabs/github-action: the action (v1.1.13) drops
+# additional_args for container scans, and Atlantis needs --env settings to start for profiling.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Atlantis image to scan"
+        required: true
+        default: "runatlantis/atlantis:latest"
+      namespace:
+        description: "Endor Labs namespace"
+        required: true
+        default: "farhan-demo"
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # keyless authentication with Endor Labs
+    env:
+      IMAGE: ${{ inputs.image }}
+      ENDOR_NAMESPACE: ${{ inputs.namespace }}
+    steps:
+      - name: Install endorctl
+        run: |
+          curl -sSfL https://api.endorlabs.com/download/latest/endorctl_linux_amd64 -o endorctl
+          echo "$(curl -sSfL https://api.endorlabs.com/sha/latest/endorctl_linux_amd64)  endorctl" | sha256sum -c
+          chmod +x endorctl && sudo mv endorctl /usr/local/bin/
+          endorctl --version
+
+      - name: Pull image
+        run: |
+          docker pull "$IMAGE"
+          echo "### $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest: \`$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check that the container stays up with the demo settings
+        run: |
+          docker run -d --name atlantis-probe \
+            -e ATLANTIS_REPO_ALLOWLIST='github.com/example/*' \
+            -e ATLANTIS_GH_USER=demo -e ATLANTIS_GH_TOKEN=dummy "$IMAGE"
+          sleep 15
+          docker logs atlantis-probe 2>&1 | tail -5
+          test "$(docker inspect -f '{{.State.Running}}' atlantis-probe)" = "true"
+          docker rm -f atlantis-probe
+
+      - name: Endor Labs container scan with OS reachability
+        run: |
+          endorctl container scan \
+            --namespace="$ENDOR_NAMESPACE" \
+            --enable-github-action-token \
+            --image="$IMAGE" \
+            --project-name=public-runatlantis-atlantis \
+            --project-tags=public-image,github-action \
+            --as-ref \
+            --os-reachability \
+            --env='ATLANTIS_REPO_ALLOWLIST=github.com/example/*' \
+            --env=ATLANTIS_GH_USER=demo \
+            --env=ATLANTIS_GH_TOKEN=dummy \
+            --publish=4141:4141 \
+            --output-type=summary
