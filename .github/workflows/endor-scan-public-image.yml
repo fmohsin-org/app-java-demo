@@ -1,0 +1,82 @@
+name: Scan Public Container Images
+
+on:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: "Comma-separated public images to scan"
+        required: true
+        default: "bkimminich/juice-shop:latest"
+      os_reachability:
+        description: "Run OS reachability analysis (the image must start and stay up on its own)"
+        type: boolean
+        default: true
+      namespace:
+        description: "Endor Labs namespace"
+        required: true
+        default: "farhan-demo"
+  schedule:
+    - cron: "0 13 * * 1" # Mondays 13:00 UTC: re-scan to pick up newly published CVEs
+
+env:
+  DEFAULT_IMAGES: "bkimminich/juice-shop:latest"
+  DEFAULT_NAMESPACE: "farhan-demo"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - name: Build image matrix
+        id: matrix
+        env:
+          IMAGES: ${{ inputs.images || env.DEFAULT_IMAGES }}
+        run: |
+          matrix=$(echo "$IMAGES" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' | jq -R . | jq -cs '{image: .}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Scanning: $matrix"
+
+  scan:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    permissions:
+      contents: read
+      id-token: write # keyless authentication with Endor Labs
+    steps:
+      - name: Derive project name
+        id: meta
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          # bkimminich/juice-shop:latest -> public-bkimminich-juice-shop
+          name="public-$(echo "${IMAGE%%[:@]*}" | tr '/' '-')"
+          echo "project=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Pull image
+        run: docker pull "${{ matrix.image }}"
+
+      - name: Record image digest
+        run: |
+          digest=$(docker image inspect --format '{{index .RepoDigests 0}}' "${{ matrix.image }}")
+          echo "### ${{ matrix.image }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest: \`$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Endor Labs container scan
+        uses: endorlabs/github-action@f46ffb04c928a9c9c356f9627bd60b710ed0963e # v1.1.13
+        with:
+          namespace: ${{ inputs.namespace || env.DEFAULT_NAMESPACE }}
+          scan_dependencies: false
+          scan_secrets: false
+          scan_sast: false
+          scan_container: true
+          image: ${{ matrix.image }}
+          project_name: ${{ steps.meta.outputs.project }}
+          project_tags: public-image,github-action
+          os_reachability: ${{ github.event_name == 'schedule' || inputs.os_reachability }}
+          as_ref: true
+          tags: run-${{ github.run_id }}
+          scan_summary_output_type: table
