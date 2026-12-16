@@ -15,12 +15,6 @@ on:
         description: "Endor Labs namespace"
         required: true
         default: "farhan-demo"
-  schedule:
-    - cron: "0 13 * * 1" # Mondays 13:00 UTC: re-scan to pick up newly published CVEs
-
-env:
-  DEFAULT_IMAGES: "bkimminich/juice-shop:latest"
-  DEFAULT_NAMESPACE: "farhan-demo"
 
 jobs:
   plan:
@@ -31,7 +25,7 @@ jobs:
       - name: Build image matrix
         id: matrix
         env:
-          IMAGES: ${{ inputs.images || env.DEFAULT_IMAGES }}
+          IMAGES: ${{ inputs.images }}
         run: |
           matrix=$(echo "$IMAGES" | tr ',' '\n' | sed 's/^ *//;s/ *$//' | grep -v '^$' | jq -R . | jq -cs '{image: .}')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
@@ -68,7 +62,7 @@ jobs:
       - name: Endor Labs container scan
         uses: endorlabs/github-action@f46ffb04c928a9c9c356f9627bd60b710ed0963e # v1.1.13
         with:
-          namespace: ${{ inputs.namespace || env.DEFAULT_NAMESPACE }}
+          namespace: ${{ inputs.namespace }}
           scan_dependencies: false
           scan_secrets: false
           scan_sast: false
@@ -76,7 +70,7 @@ jobs:
           image: ${{ matrix.image }}
           project_name: ${{ steps.meta.outputs.project }}
           project_tags: public-image,github-action
-          os_reachability: ${{ github.event_name == 'schedule' || inputs.os_reachability }}
+          os_reachability: ${{ inputs.os_reachability }}
           as_ref: true
           tags: run-${{ github.run_id }}
           scan_summary_output_type: table
