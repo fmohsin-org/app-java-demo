@@ -1,7 +1,5 @@
 name: Scan Atlantis Image with Reachability
 
-# Runs endorctl directly instead of endorlabs/github-action: the action (v1.1.13) drops
-# additional_args for container scans, and Atlantis needs --env settings to start for profiling.
 
 on:
   workflow_dispatch:
@@ -56,7 +54,6 @@ jobs:
             --image="$IMAGE" \
             --project-name=public-runatlantis-atlantis \
             --project-tags=public-image,github-action \
-            --as-ref \
             --os-reachability \
             --env='ATLANTIS_REPO_ALLOWLIST=github.com/example/*' \
             --env=ATLANTIS_GH_USER=demo \
