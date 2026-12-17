@@ -1,0 +1,67 @@
+name: Scan Atlantis Image with Reachability (esusu.local)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "Atlantis image to scan"
+        required: true
+        default: "runatlantis/atlantis:latest"
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      IMAGE: ${{ inputs.image }}
+      ENDOR_NAMESPACE: esusu.local
+      # API key created in the esusu.local namespace; kept separate from the farhan-demo key.
+      ENDOR_API_KEY: ${{ secrets.ESUSU_ENDOR_API_KEY }}
+      ENDOR_API_SECRET: ${{ secrets.ESUSU_ENDOR_API_SECRET }}
+    steps:
+      - name: Check API credentials are configured
+        run: |
+          if [ -z "$ENDOR_API_KEY" ] || [ -z "$ENDOR_API_SECRET" ]; then
+            echo "::error::Add the ESUSU_ENDOR_API_KEY and ESUSU_ENDOR_API_SECRET repository secrets (an API key from the esusu.local namespace)."
+            exit 1
+          fi
+
+      - name: Install endorctl
+        run: |
+          curl -sSfL https://api.endorlabs.com/download/latest/endorctl_linux_amd64 -o endorctl
+          echo "$(curl -sSfL https://api.endorlabs.com/sha/latest/endorctl_linux_amd64)  endorctl" | sha256sum -c
+          chmod +x endorctl && sudo mv endorctl /usr/local/bin/
+          endorctl --version
+
+      - name: Pull image
+        run: |
+          docker pull "$IMAGE"
+          echo "### $IMAGE → $ENDOR_NAMESPACE" >> "$GITHUB_STEP_SUMMARY"
+          echo "Digest: \`$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check that the container stays up with the demo settings
+        run: |
+          docker run -d --name atlantis-probe \
+            -e ATLANTIS_REPO_ALLOWLIST='github.com/example/*' \
+            -e ATLANTIS_GH_USER=demo -e ATLANTIS_GH_TOKEN=dummy "$IMAGE"
+          sleep 15
+          docker logs atlantis-probe 2>&1 | tail -5
+          test "$(docker inspect -f '{{.State.Running}}' atlantis-probe)" = "true"
+          docker rm -f atlantis-probe
+
+      - name: Endor Labs container scan with OS reachability
+        run: |
+          endorctl container scan \
+            --namespace="$ENDOR_NAMESPACE" \
+            --api-key="$ENDOR_API_KEY" \
+            --api-secret="$ENDOR_API_SECRET" \
+            --image="$IMAGE" \
+            --project-name=public-runatlantis-atlantis \
+            --project-tags=public-image,github-action \
+            --os-reachability \
+            --env='ATLANTIS_REPO_ALLOWLIST=github.com/example/*' \
+            --env=ATLANTIS_GH_USER=demo \
+            --env=ATLANTIS_GH_TOKEN=dummy \
+            --publish=4141:4141 \
+            --output-type=summary
