@@ -7,6 +7,10 @@ on:
         description: "Atlantis image to scan"
         required: true
         default: "runatlantis/atlantis:latest"
+      namespace:
+        description: "Endor Labs namespace (must match the namespace of the API key in the secrets)"
+        required: true
+        default: "esusu.local"
 
 jobs:
   scan:
@@ -15,7 +19,7 @@ jobs:
       contents: read
     env:
       IMAGE: ${{ inputs.image }}
-      ENDOR_NAMESPACE: esusu.local
+      ENDOR_NAMESPACE: ${{ inputs.namespace }}
       # API key created in the esusu.local namespace; kept separate from the farhan-demo key.
       ENDOR_API_KEY: ${{ secrets.ESUSU_ENDOR_API_KEY }}
       ENDOR_API_SECRET: ${{ secrets.ESUSU_ENDOR_API_SECRET }}
